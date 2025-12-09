@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>IoT Dashboard Realtime</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<style>
+    body{
+        font-family: 'Segoe UI', Arial, sans-serif;
+        background: #f1f3f6;
+        padding:20px;
+    }
+
+    h1{margin-bottom:5px;}
+    h2{margin-top:30px;}
+
+    .container{
+        max-width: 1100px;
+        margin: auto;
+    }
+
+    .card{
+        background:#fff;
+        padding: 18px;
+        border-radius: 12px;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.08);
+        margin-bottom: 25px;
+    }
+
+    .grid-2{
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap:20px;
+    }
+
+    .grid-3{
+        display:grid;
+        grid-template-columns: repeat(3,1fr);
+        gap:20px;
+    }
+
+    .value{
+        font-size:2.2rem;
+        font-weight: bold;
+    }
+
+    .small{ color:#666; }
+
+    .status{
+        font-weight:bold;
+        padding:5px 10px;
+        border-radius:8px;
+        display:inline-block;
+    }
+
+    .ok{ background:#d4f8d4; color:#157b15; }
+    .danger{ background:#ffd6d6; color:#9d0808; }
+    .warn{ background:#fff3cd; color:#856404; }
+
+    button{
+        padding:10px 15px;
+        border:none;
+        border-radius:8px;
+        cursor:pointer;
+        margin:5px 0;
+        width:120px;
+        font-weight:bold;
+    }
+    .on{ background:#28a745; color:white; }
+    .off{ background:#dc3545; color:white; }
+
+    .led-indicator{
+        width:15px;
+        height:15px;
+        border-radius:50%;
+        display:inline-block;
+        margin-right:8px;
+        background: gray;
+    }
+
+    .led-on{ background: #00cc44; box-shadow: 0 0 6px #00cc44; }
+    .led-off{ background: #cc0000; box-shadow: 0 0 6px #cc0000; }
+
+    #log{
+        background:#f7f7f7;
+        padding:12px;
+        border-radius:8px;
+        max-height:150px;
+        overflow-y:auto;
+        font-size:13px;
+    }
+
+    canvas{
+        width:100% !important;
+        height:250px !important;
+    }
+
+    @media(max-width: 750px){
+        .grid-2, .grid-3{ grid-template-columns:1fr; }
+    }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<h1>📡 Dashboard IoT Realtime</h1>
+<div class="small">Monitoring Suhu & Kelembaban + Kontrol LED + Beep</div>
+
+<div class="card grid-2">
+    <div>
+        <p><span class="small">NIM:</span> <b id="nim">-</b></p>
+
+        <p class="small">Suhu</p>
+        <div id="temp" class="value">-</div>
+
+        <p class="small">Kelembaban</p>
+        <div id="hum" class="value">-</div>
+
+        <p>Status Kelembaban: <span id="humStatus" class="status">-</span></p>
+        <p>Status Koneksi: <b id="status">-</b></p>
+    </div>
+
+    <div>
+        <h3>Indikator LED</h3>
+        <div><span id="ledD6" class="led-indicator led-off"></span> LED D6</div>
+        <div><span id="ledD7" class="led-indicator led-off"></span> LED D7</div>
+        <div><span id="ledD8" class="led-indicator led-off"></span> LED D8</div>
+    </div>
+</div>
+
+<h2>📊 Grafik Realtime</h2>
+<div class="grid-2">
+    <div class="card">
+        <h3>Suhu (°C)</h3>
+        <canvas id="chartSuhu"></canvas>
+    </div>
+    <div class="card">
+        <h3>Kelembaban (%)</h3>
+        <canvas id="chartHum"></canvas>
+    </div>
+</div>
+
+<h2>💡 Kontrol LED</h2>
+<div class="card grid-3">
+    <div>
+        <b>D6</b><br>
+        <button class="on" onclick="setLed('D6',1)">ON</button>
+        <button class="off" onclick="setLed('D6',0)">OFF</button>
+    </div>
+    <div>
+        <b>D7</b><br>
+        <button class="on" onclick="setLed('D7',1)">ON</button>
+        <button class="off" onclick="setLed('D7',0)">OFF</button>
+    </div>
+    <div>
+        <b>D8</b><br>
+        <button class="on" onclick="setLed('D8',1)">ON</button>
+        <button class="off" onclick="setLed('D8',0)">OFF</button>
+    </div>
+</div>
+
+<h3>Log</h3>
+<div id="log">Menunggu data...</div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<script>
+/* ================= MQTT CONFIG ================= */
+const wsUrl = "ws://x2.revolusi-it.com:9001";
+const topic = "iot/G.231.23.0031";
+
+const client = mqtt.connect(wsUrl, {
+    username: "usm",
+    password: "usmjaya25",
+    clientId: "web-" + Math.random().toString(16).slice(2,8)
+});
+
+const tempEl = document.getElementById("temp");
+const humEl = document.getElementById("hum");
+const nimEl = document.getElementById("nim");
+const humStatusEl = document.getElementById("humStatus");
+const statusEl = document.getElementById("status");
+const logEl = document.getElementById("log");
+
+const ledEl = {
+    D6: document.getElementById("ledD6"),
+    D7: document.getElementById("ledD7"),
+    D8: document.getElementById("ledD8")
+};
+
+/* ============ AUDIO (BEEP) ============ */
+const beepSound = new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
+
+function playBeep(times){
+    beepSound.muted = false;
+    beepSound.currentTime = 0;
+    let i = 0;
+    const interval = setInterval(() => {
+        beepSound.currentTime = 0;
+        beepSound.play().catch(()=>{});
+        i++;
+        if(i >= times) clearInterval(interval);
+    }, 350);
+}
+
+/* ================== STATUS TRACKER ================== */
+let lastTempStatus = "";
+let lastHumStatus = "";
+
+/* ============ CONNECT ============ */
+client.on("connect", () => {
+    statusEl.innerText = "Connected ✅";
+    client.subscribe(topic);
+    appendLog("Connected to MQTT broker");
+});
+
+/* ============ RECEIVE ============ */
+client.on("message", (topic, msg) => {
+    const text = msg.toString();
+    appendLog(text);
+
+    try {
+        const data = JSON.parse(text);
+
+        if (data.nim) nimEl.innerText = data.nim;
+        if (data.t) tempEl.innerText = Number(data.t).toFixed(1) + " °C";
+        if (data.h) humEl.innerText = Number(data.h).toFixed(1) + " %";
+
+        /* ===== SUHU ===== */
+        let tempStatus = "";
+        let beepTemp = 0;
+
+        if(data.t < 29){
+            tempStatus = "normal";
+        }
+        else if(data.t > 29 && data.t < 30){
+            tempStatus = "t1";
+            beepTemp = 1;
+        }
+        else if(data.t >= 30 && data.t <= 31){
+            tempStatus = "t2";
+            beepTemp = 2;
+        }
+        else if(data.t > 31){
+            tempStatus = "t3";
+            beepTemp = 3;
+        }
+
+        if(tempStatus !== lastTempStatus){
+            if(beepTemp > 0) playBeep(beepTemp);
+            lastTempStatus = tempStatus;
+        }
+
+        /* ===== KELEMBABAN ===== */
+        let humStatus = "";
+        let beepHum = 0;
+
+        if(data.h >= 30 && data.h < 60){
+            humStatus = "ok";
+            humStatusEl.className="status ok";
+            humStatusEl.innerText="Kering / Aman";
+        }
+        else if(data.h >= 60 && data.h < 70){
+            humStatus = "warn";
+            humStatusEl.className="status warn";
+            humStatusEl.innerText="Mulai banyak uap air";
+            beepHum = 1;
+        }
+        else if(data.h >= 70){
+            humStatus = "danger";
+            humStatusEl.className="status danger";
+            humStatusEl.innerText="Terdapat banyak uap air";
+            beepHum = 3;
+        }
+
+        if(humStatus !== lastHumStatus){
+            if(beepHum > 0) playBeep(beepHum);
+            lastHumStatus = humStatus;
+        }
+
+        /* ===== UPDATE LED ===== */
+        if(data.led && data.value !== undefined){
+            const pin = data.led;
+            if(data.value == 1){
+                ledEl[pin].classList.add("led-on");
+                ledEl[pin].classList.remove("led-off");
+            } else {
+                ledEl[pin].classList.add("led-off");
+                ledEl[pin].classList.remove("led-on");
+            }
+        }
+
+        if(data.t && data.h) updateChart(data.t, data.h);
+
+    } catch(e) {
+        console.warn("Invalid JSON:", text);
+    }
+});
+
+/* ============ LED CONTROL ============ */
+function setLed(pin,val){
+    const msg = JSON.stringify({ led:pin, value:val });
+    client.publish(topic,msg);
+    appendLog("Sent: "+msg);
+}
+
+/* ============ CHART ============ */
+let labels=[], tempData=[], humData=[];
+
+const chartSuhu = new Chart(document.getElementById("chartSuhu"), {
+    type:"line",
+    data:{ labels:labels, datasets:[{label:"Suhu", data:tempData, borderWidth:2, tension:0.4}] }
+});
+
+const chartHum = new Chart(document.getElementById("chartHum"), {
+    type:"line",
+    data:{ labels:labels, datasets:[{label:"Kelembaban", data:humData, borderWidth:2, tension:0.4}] }
+});
+
+function updateChart(t,h){
+    const time = new Date().toLocaleTimeString();
+    if(labels.length > 25){
+        labels.shift(); tempData.shift(); humData.shift();
+    }
+    labels.push(time);
+    tempData.push(t);
+    humData.push(h);
+    chartSuhu.update();
+    chartHum.update();
+}
+
+/* ============ LOG ============ */
+function appendLog(txt){
+    const time=new Date().toLocaleTimeString();
+    logEl.innerText = `[${time}] ${txt}\n` + logEl.innerText;
+}
+</script>
+
+</body>
+</html>
